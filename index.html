@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Utility Suite Pro - v1.5</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PDF-Lib per l'unione dei PDF -->
+    <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+
+        /* --- STILI PER L'ANTEPRIMA A VIDEO --- */
+        .preview-container {
+            background: #475569;
+            padding: 40px 20px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            overflow-y: auto;
+        }
+
+        .page-sheet {
+            background: white;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            position: relative;
+            box-sizing: border-box;
+            transition: all 0.3s ease;
+            transform-origin: top center;
+        }
+
+        .portrait { width: 210mm; min-height: 297mm; }
+        .landscape { width: 297mm; min-height: 210mm; }
+
+        /* --- LOGICA DI STAMPA DI SISTEMA --- */
+        @media print {
+            header, aside, nav, .no-print, #statusIndicator, .toolbar {
+                display: none !important;
+            }
+            body { background: white !important; margin: 0 !important; padding: 0 !important; }
+            main { display: block !important; overflow: visible !important; }
+            .preview-container {
+                background: white !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                display: block !important;
+                min-height: auto !important;
+            }
+            .page-sheet {
+                box-shadow: none !important;
+                margin: 0 !important;
+                width: 100% !important;
+                min-height: auto !important;
+                transform: none !important;
+            }
+            @page { margin: 0; }
+            .landscape-print { size: A4 landscape; }
+            .portrait-print { size: A4 portrait; }
+        }
+
+        .loader-spin { animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .tab-active {
+            border-bottom: 3px solid #3b82f6;
+            color: #1e40af;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 text-white p-4 shadow-xl z-10 no-print">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 p-2 rounded-lg">
+                    <i data-lucide="layers" class="text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold leading-tight uppercase tracking-tight">PDF Utility Suite</h1>
+                    <p class="text-[10px] text-blue-300 uppercase tracking-widest font-semibold">Prototipo v1.5 • All-in-One</p>
+                </div>
+            </div>
+            
+            <!-- Tab Navigation -->
+            <nav class="flex gap-6">
+                <button onclick="switchTab('converter')" id="tab-converter" class="text-sm font-bold pb-1 transition-all tab-active">CONVERTITORE</button>
+                <button onclick="switchTab('merger')" id="tab-merger" class="text-sm font-bold pb-1 transition-all text-slate-400 hover:text-white">UNIONE PDF</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Sidebar -->
+        <aside class="w-full lg:w-96 bg-white border-r border-slate-200 p-6 flex flex-col gap-6 overflow-y-auto shadow-inner no-print">
+            
+            <!-- SECTION: CONVERTER CONTROLS -->
+            <div id="controls-converter" class="space-y-6">
+                <section>
+                    <h3 class="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2 tracking-widest">
+                        <i data-lucide="file-code" class="w-3 h-3"></i> 1. CARICA HTML
+                    </h3>
+                    <div class="space-y-3">
+                        <label class="relative flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:bg-blue-50 transition-colors group">
+                            <div class="flex flex-col items-center justify-center pt-2">
+                                <i data-lucide="upload" class="w-6 h-6 text-slate-300 group-hover:text-blue-500 mb-2 transition-colors"></i>
+                                <p class="text-xs text-slate-500">Scegli file <span class="text-blue-600 font-bold">.html</span></p>
+                            </div>
+                            <input type="file" id="fileInput" accept=".html" class="hidden" />
+                        </label>
+                        <textarea id="htmlEditor" rows="6" placeholder="O incolla codice..." 
+                                  class="w-full p-3 text-xs font-mono border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50 text-slate-600 shadow-inner"></textarea>
+                    </div>
+                </section>
+
+                <section>
+                    <h3 class="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2 tracking-widest">
+                        <i data-lucide="settings" class="w-3 h-3"></i> 2. OPZIONI PAGINA
+                    </h3>
+                    <div class="space-y-5">
+                        <div class="flex bg-slate-100 p-1 rounded-xl">
+                            <button onclick="setOrientation('portrait')" id="btnPortrait" class="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all bg-white text-blue-700 shadow-sm">VERTICALE</button>
+                            <button onclick="setOrientation('landscape')" id="btnLandscape" class="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">ORIZZONTALE</button>
+                        </div>
+                        <div>
+                            <div class="flex justify-between items-center mb-2">
+                                <label class="text-[11px] font-bold text-slate-500 uppercase">Margine (mm)</label>
+                                <span id="marginVal" class="text-xs font-bold text-blue-600">10 mm</span>
+                            </div>
+                            <input type="range" id="marginSlider" min="0" max="40" value="10" class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600" />
+                        </div>
+                    </div>
+                </section>
+
+                <div class="pt-6 border-t border-slate-100">
+                    <button onclick="window.print()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-6 rounded-2xl shadow-lg shadow-blue-200 flex items-center justify-center gap-3 transition-all active:scale-95">
+                        <i data-lucide="printer"></i> STAMPA / SALVA PDF
+                    </button>
+                </div>
+            </div>
+
+            <!-- SECTION: MERGER CONTROLS (Hidden by default) -->
+            <div id="controls-merger" class="hidden space-y-6">
+                <section>
+                    <h3 class="text-xs font-bold text-slate-400 uppercase mb-4 flex items-center gap-2 tracking-widest">
+                        <i data-lucide="plus-square" class="w-3 h-3"></i> 1. AGGIUNGI PDF
+                    </h3>
+                    <div class="space-y-4">
+                        <label class="relative flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-indigo-200 rounded-xl cursor-pointer hover:bg-indigo-50 transition-colors group">
+                            <div class="flex flex-col items-center justify-center pt-2">
+                                <i data-lucide="file-plus-2" class="w-8 h-8 text-indigo-300 group-hover:text-indigo-500 mb-2"></i>
+                                <p class="text-xs text-indigo-500 font-medium">Trascina qui i PDF da unire</p>
+                                <p class="text-[10px] text-slate-400 mt-1">(Seleziona più file insieme)</p>
+                            </div>
+                            <input type="file" id="mergerInput" accept=".pdf" multiple class="hidden" />
+                        </label>
+                        
+                        <!-- List of Files -->
+                        <div id="fileList" class="space-y-2 max-h-60 overflow-y-auto pr-2">
+                            <!-- Populated via JS -->
+                            <p class="text-center text-xs text-slate-400 italic py-4">Nessun file selezionato</p>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="pt-6 border-t border-slate-100">
+                    <button id="mergeBtn" onclick="mergePdfs()" disabled class="w-full bg-indigo-600 disabled:bg-slate-300 hover:bg-indigo-700 text-white font-bold py-4 px-6 rounded-2xl shadow-lg disabled:shadow-none flex items-center justify-center gap-3 transition-all">
+                        <i data-lucide="combine"></i> UNISCI FILE
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Preview / Display Area -->
+        <section class="flex-grow relative flex flex-col overflow-hidden bg-slate-300">
+            
+            <!-- View for CONVERTER -->
+            <div id="view-converter" class="flex flex-col h-full">
+                <div class="bg-white px-6 py-3 border-b border-slate-300 flex justify-between items-center shadow-sm no-print">
+                    <div class="flex items-center gap-4">
+                        <span class="text-xs font-bold text-slate-500 uppercase tracking-widest" id="previewLabel">A4 Portrait</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-[11px] font-bold text-blue-700 uppercase">
+                        <i data-lucide="eye" class="w-4 h-4"></i> Anteprima Reale
+                    </div>
+                </div>
+                <div class="preview-container preview-scroll flex-grow">
+                    <div id="pdf-wrapper" class="page-sheet portrait">
+                        <div id="pdf-content" class="w-full h-full" style="padding: 10mm;">
+                            <div id="emptyState" class="flex flex-col items-center justify-center h-full text-slate-300 py-40">
+                                <i data-lucide="file-text" class="w-16 h-16 mb-4 opacity-20"></i>
+                                <h3 class="text-lg font-bold opacity-30 text-center uppercase tracking-tighter">Nessun contenuto</h3>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- View for MERGER -->
+            <div id="view-merger" class="hidden flex flex-col h-full bg-slate-100 p-8 overflow-y-auto">
+                <div class="max-w-4xl mx-auto w-full space-y-8">
+                    <div class="text-center space-y-2">
+                        <h2 class="text-2xl font-bold text-slate-800">Unione PDF Ottimizzata</h2>
+                        <p class="text-slate-500">I file verranno uniti nell'ordine in cui sono stati caricati.</p>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="mergerGrid">
+                        <!-- Cards for PDFs will appear here -->
+                        <div class="col-span-full py-20 border-4 border-dashed border-slate-200 rounded-3xl flex flex-col items-center justify-center text-slate-300">
+                            <i data-lucide="files" class="w-20 h-20 mb-4 opacity-10"></i>
+                            <p class="font-bold opacity-30">CARICA I PDF DALLA SIDEBAR</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        lucide.createIcons();
+
+        // --- COMMON LOGIC ---
+        function switchTab(tab) {
+            const tabs = ['converter', 'merger'];
+            tabs.forEach(t => {
+                document.getElementById(`controls-${t}`).classList.toggle('hidden', t !== tab);
+                document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+                document.getElementById(`tab-${t}`).classList.toggle('tab-active', t === tab);
+                document.getElementById(`tab-${t}`).classList.toggle('text-slate-400', t !== tab);
+            });
+            lucide.createIcons();
+        }
+
+        // --- CONVERTER LOGIC ---
+        let currentOrientation = 'portrait';
+        const fileInput = document.getElementById('fileInput');
+        const htmlEditor = document.getElementById('htmlEditor');
+        const pdfWrapper = document.getElementById('pdf-wrapper');
+        const pdfContent = document.getElementById('pdf-content');
+        const marginSlider = document.getElementById('marginSlider');
+        const marginVal = document.getElementById('marginVal');
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                htmlEditor.value = e.target.result;
+                updatePreview(e.target.result);
+            };
+            reader.readAsText(file);
+        });
+
+        htmlEditor.addEventListener('input', () => updatePreview(htmlEditor.value));
+
+        marginSlider.addEventListener('input', (e) => {
+            marginVal.innerText = `${e.target.value} mm`;
+            pdfContent.style.padding = `${e.target.value}mm`;
+        });
+
+        function updatePreview(html) {
+            pdfContent.innerHTML = html.trim() === "" ? `<div class="flex flex-col items-center justify-center h-full text-slate-300 py-40"><i data-lucide="file-text" class="w-16 h-16 mb-4 opacity-20"></i><h3 class="text-lg font-bold opacity-30 text-center uppercase tracking-tighter">Nessun contenuto</h3></div>` : html;
+            lucide.createIcons();
+        }
+
+        function setOrientation(type) {
+            currentOrientation = type;
+            pdfWrapper.className = `page-sheet ${type}`;
+            document.body.classList.toggle('landscape-print', type === 'landscape');
+            document.body.classList.toggle('portrait-print', type === 'portrait');
+            
+            document.getElementById('btnPortrait').className = type === 'portrait' ? "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all bg-white text-blue-700 shadow-sm" : "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700";
+            document.getElementById('btnLandscape').className = type === 'landscape' ? "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all bg-white text-blue-700 shadow-sm" : "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700";
+            document.getElementById('previewLabel').innerText = `A4 ${type.charAt(0).toUpperCase() + type.slice(1)}`;
+            lucide.createIcons();
+        }
+
+        // --- MERGER LOGIC ---
+        const mergerInput = document.getElementById('mergerInput');
+        const fileList = document.getElementById('fileList');
+        const mergerGrid = document.getElementById('mergerGrid');
+        const mergeBtn = document.getElementById('mergeBtn');
+        let selectedPdfs = [];
+
+        mergerInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            for (const file of files) {
+                const arrayBuffer = await file.arrayBuffer();
+                selectedPdfs.push({ name: file.name, data: arrayBuffer, id: Math.random().toString(36).substr(2, 9) });
+            }
+            renderMergerFiles();
+        });
+
+        function renderMergerFiles() {
+            if (selectedPdfs.length === 0) {
+                fileList.innerHTML = `<p class="text-center text-xs text-slate-400 italic py-4">Nessun file selezionato</p>`;
+                mergerGrid.innerHTML = `<div class="col-span-full py-20 border-4 border-dashed border-slate-200 rounded-3xl flex flex-col items-center justify-center text-slate-300"><i data-lucide="files" class="w-20 h-20 mb-4 opacity-10"></i><p class="font-bold opacity-30 uppercase tracking-tighter">Carica i PDF dalla sidebar</p></div>`;
+                mergeBtn.disabled = true;
+            } else {
+                fileList.innerHTML = selectedPdfs.map((f, i) => `
+                    <div class="flex items-center justify-between p-2 bg-indigo-50 rounded-lg border border-indigo-100">
+                        <div class="flex items-center gap-2 overflow-hidden">
+                            <span class="text-[10px] font-bold bg-indigo-200 text-indigo-700 w-5 h-5 flex items-center justify-center rounded-full shrink-0">${i+1}</span>
+                            <span class="text-xs font-medium text-indigo-900 truncate">${f.name}</span>
+                        </div>
+                        <button onclick="removePdf('${f.id}')" class="text-rose-500 hover:text-rose-700 transition-colors">
+                            <i data-lucide="x-circle" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `).join('');
+                
+                mergerGrid.innerHTML = selectedPdfs.map((f, i) => `
+                    <div class="bg-white p-4 rounded-2xl shadow-md border border-slate-200 flex flex-col items-center text-center gap-3 relative group">
+                        <div class="bg-slate-100 w-full aspect-[3/4] rounded-lg flex items-center justify-center group-hover:bg-indigo-50 transition-colors">
+                             <i data-lucide="file-text" class="w-12 h-12 text-slate-300 group-hover:text-indigo-300 transition-colors"></i>
+                        </div>
+                        <div class="w-full">
+                            <p class="text-xs font-bold text-slate-700 truncate">${f.name}</p>
+                            <p class="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Pagina ${i+1}</p>
+                        </div>
+                    </div>
+                `).join('');
+                mergeBtn.disabled = selectedPdfs.length < 2;
+            }
+            lucide.createIcons();
+        }
+
+        function removePdf(id) {
+            selectedPdfs = selectedPdfs.filter(p => p.id !== id);
+            renderMergerFiles();
+        }
+
+        async function mergePdfs() {
+            if (selectedPdfs.length < 2) return;
+            
+            mergeBtn.disabled = true;
+            const originalText = mergeBtn.innerHTML;
+            mergeBtn.innerHTML = '<i class="w-4 h-4 loader-spin mr-2"></i> UNIONE IN CORSO...';
+            lucide.createIcons();
+
+            try {
+                const { PDFDocument } = PDFLib;
+                const mergedPdf = await PDFDocument.create();
+
+                for (const pdfObj of selectedPdfs) {
+                    const pdfDoc = await PDFDocument.load(pdfObj.data);
+                    const copiedPages = await mergedPdf.copyPages(pdfDoc, pdfDoc.getPageIndices());
+                    copiedPages.forEach((page) => mergedPdf.addPage(page));
+                }
+
+                const pdfBytes = await mergedPdf.save();
+                const blob = new Blob([pdfBytes], { type: "application/pdf" });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = "documento_unito.pdf";
+                link.click();
+            } catch (err) {
+                console.error(err);
+                alert("Errore durante l'unione dei PDF.");
+            } finally {
+                mergeBtn.innerHTML = originalText;
+                mergeBtn.disabled = false;
+                lucide.createIcons();
+            }
+        }
+
+        setOrientation('portrait');
+    </script>
+</body>
+</html>
